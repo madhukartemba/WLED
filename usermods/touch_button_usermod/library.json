@@ -1,0 +1,5 @@
+{
+  "name": "touch_button_usermod",
+  "build": { "libArchive": false },
+  "dependencies": {}
+}

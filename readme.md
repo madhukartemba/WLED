@@ -15,6 +15,44 @@ A fast and feature-rich firmware for ESP32 microcontrollers to control addressab
 
 Originally created by [Aircoookie](https://github.com/Aircoookie), now maintained by a community of contributors.
 
+> **This fork** (bedroom ambient light) is WLED 16.0.1 plus three usermods: **Presense**
+> (RD-03E radar + APDS-9930 light sensor auto on/off with night mode), **TouchButtons** and
+> **BurnInProtection**. See [Fork setup](#-fork-setup) below.
+
+## 📦 Fork setup
+
+**Hardware**
+
+| | |
+| --- | --- |
+| LED data | GPIO 23, 827 × WS2812B (skip the first LED) |
+| Power | 5 V 30 A supply, ABL limit 30000 mA |
+| RD-03E radar | RX 18, TX 19 (configurable in Usermod settings) |
+| APDS-9930 light sensor | I2C SDA 21, SCL 22 (or WLED's global I2C pins) |
+| Touch buttons | power 27, dimmer 26, brighter 25, effect 33 (configurable) |
+| Analog mic | GPIO 34 (AudioReactive) |
+
+A fresh flash already defaults to the LED pin, LED count, current limit and mic pin above.
+
+**Build and flash**
+
+```sh
+pio run -e esp32dev_ambient                 # build
+pio run -e esp32dev_ambient -t upload       # flash over USB
+# or upload .pio/build/esp32dev_ambient/firmware.bin from WLED's Update page (OTA)
+```
+
+**Presense night mode**
+
+During the night window (or always, if set), only *large* movements switch the light on: the
+person must move at least *min movement* away from where they were lying for *min duration*.
+Turning over in bed is ignored, but getting up is not. The radar's own sensitivity is also lowered
+(*night radar sensitivity*, 50% = half as sensitive), and night mode can use its own timeout and
+brightness. Configure it under **Config → Usermods → Presense → night**; the schedule needs
+**NTP enabled** and the right **time zone** (Config → Time & Macros). The info panel shows a live
+"Movement" readout to help tune *min movement*, and night mode can be switched from the
+info panel or the JSON API: `{"Presense":{"nightMode":"ALWAYS"}}` (`OFF` / `SCHEDULE` / `ALWAYS`).
+
 ## ⚙️ Features
 
 ### Effects & Visuals

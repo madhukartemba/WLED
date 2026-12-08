@@ -1,0 +1,5 @@
+{
+  "name": "burn-in-protection",
+  "build": { "libArchive": false },
+  "dependencies": {}
+}
