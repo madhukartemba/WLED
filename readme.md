@@ -46,12 +46,31 @@ pio run -e esp32dev_ambient -t upload       # flash over USB
 
 During the night window (or always, if set), only *large* movements switch the light on: the
 person must move at least *min movement* away from where they were lying for *min duration*.
-Turning over in bed is ignored, but getting up is not. The radar's own sensitivity is also lowered
-(*night radar sensitivity*, 50% = half as sensitive), and night mode can use its own timeout and
-brightness. Configure it under **Config → Usermods → Presense → night**; the schedule needs
+Turning over in bed is ignored, but getting up is not. The radar's own sensitivity to movement is
+also lowered (*night radar sensitivity*, 50% = half as sensitive) while stationary detection stays
+as it is, and night mode can use its own timeout and brightness. Configure it under **Config → Usermods → Presense → night**; the schedule needs
 **NTP enabled** and the right **time zone** (Config → Time & Macros). The info panel shows a live
 "Movement" readout to help tune *min movement*, and night mode can be switched from the
 info panel or the JSON API: `{"Presense":{"nightMode":"ALWAYS"}}` (`OFF` / `SCHEDULE` / `ALWAYS`).
+A night mode chosen there (or from Home Assistant) is saved.
+
+**Home Assistant (MQTT)**
+
+With MQTT enabled (Config → Sync Interfaces), Presense announces itself through MQTT discovery as a
+device called "*&lt;name&gt;* Sensors":
+
+| Entity | Type | Meaning |
+| --- | --- | --- |
+| Occupancy | binary sensor | someone in the room (radar, *radar timeout*), also while asleep |
+| Night motion | binary sensor | a large movement while night mode is active (e.g. getting up) |
+| Night mode active | binary sensor | night mode currently in effect |
+| Illuminance | sensor (lx) | ambient light from the APDS-9930 |
+| Radar distance | sensor (m) | distance to the person, unknown when nobody is there |
+| Night mode | select | Off / Scheduled / Always |
+
+State goes to `<device topic>/presense/state` (JSON) and night mode can also be set by publishing
+`Off`, `Scheduled` or `Always` to `<device topic>/presense/night_mode/set`. Turn
+*homeAssistantDiscovery* off in the Presense settings to remove the entities.
 
 ## ⚙️ Features
 
