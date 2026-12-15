@@ -72,6 +72,7 @@ private:
   static constexpr uint8_t LIGHT_FAIL_LIMIT = 5;                   // consecutive read errors before the sensor counts as failed
   static constexpr unsigned long RADAR_STALE_MS = 5000;            // radar data older than this is ignored
   static constexpr unsigned long STARTUP_GRACE_MS = 5000;          // max wait for first radar frame before acting
+  static constexpr unsigned long CLOCK_GRACE_MS = 30000;           // max wait for NTP time at boot (night schedule)
   static constexpr unsigned long ERROR_LOG_INTERVAL = 60000;
   static constexpr int8_t FALLBACK_SDA = 21;
   static constexpr int8_t FALLBACK_SCL = 22;
@@ -222,6 +223,13 @@ private:
   }
 
   static bool timeIsValid() { return toki.getTimeSource() > TOKI_TS_NONE; }
+
+  // After a reboot the clock is unset for a few seconds; with a night schedule
+  // the usermod would act in day mode and switch on for someone asleep.
+  bool waitingForClock()
+  {
+    return nightMode == NIGHT_SCHEDULE && !timeIsValid() && millis() - setupTime < CLOCK_GRACE_MS;
+  }
 
   bool radarDataFresh()
   {
@@ -389,7 +397,7 @@ private:
     }
 
     bool detected = false;
-    if (fresh)
+    if (fresh && !waitingForClock())
     {
       if (nightActive)
       {
@@ -828,6 +836,8 @@ public:
       // wait for the first radar frame (or a timeout) so we don't flicker at boot
       if (radar.getLastSucessfulRead() == 0 && millis() - setupTime < STARTUP_GRACE_MS)
         return;
+      if (waitingForClock())
+        return;
       ready = true;
     }
 
@@ -1049,7 +1059,7 @@ public:
         s += '%';
       }
       if (appliedSensitivity != wanted)
-        s += sensitivityFailures >= SENSITIVITY_MAX_TRIES ? F(" (module not responding)") : F(" (applying)");
+        s += sensitivityFailures >= SENSITIVITY_MAX_TRIES ? F(" (module not responding, power-cycle the light)") : F(" (applying)");
       row.add(s);
     }
 
