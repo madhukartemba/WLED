@@ -1094,8 +1094,10 @@ public:
       s = String(radar.getMovingTime() / 1000.0f, 1);
       s += F(" / ");
       s += String(nightMotionTime / 1000.0f, 1);
+      char window[8];
+      snprintf_P(window, sizeof(window), PSTR("%g"), nightMotionWindow / 1000.0f); // "4", "2.5"
       s += F(" s (last ");
-      s += String(nightMotionWindow / 1000.0f, 0);
+      s += window;
       s += F(" s)");
       if (nightMotionTime == 0)
         s += F(", off");
