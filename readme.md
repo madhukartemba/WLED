@@ -44,13 +44,15 @@ pio run -e esp32dev_ambient -t upload       # flash over USB
 
 **Presense night mode**
 
-During the night window (or always, if set), only *large* movements switch the light on: the
-person must move at least *min movement* away from where they were lying for *min duration*.
-Turning over in bed is ignored, but getting up is not. The radar's own sensitivity to movement is
+During the night window (or always, if set), only *large* movements switch the light on. Turning
+over in bed is ignored, but getting up is not. A movement counts if the radar reports motion for
+at least *motion time* within the last *motion window* (works whichever way you walk), or if you
+move at least *min movement* away from where you were lying for *min duration*. The radar's
+distance for someone lying still can jump around, so the second rule also needs reported motion. The radar's own sensitivity to movement is
 also lowered (*night radar sensitivity*, 50% = half as sensitive) while stationary detection stays
 as it is, and night mode can use its own timeout and brightness. Configure it under **Config → Usermods → Presense → night**; the schedule needs
 **NTP enabled** and the right **time zone** (Config → Time & Macros). The info panel shows a live
-"Movement" readout to help tune *min movement*, and night mode can be switched from the
+"Motion" and "Movement" readouts to help tune *motion time* and *min movement*, and night mode can be switched from the
 info panel or the JSON API: `{"Presense":{"nightMode":"ALWAYS"}}` (`OFF` / `SCHEDULE` / `ALWAYS`).
 A night mode chosen there (or from Home Assistant) is saved.
 

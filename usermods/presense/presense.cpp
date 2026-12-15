@@ -14,9 +14,12 @@
  *   LIGHT_ONLY      - on while the room is dark
  *
  * Night mode (reduced motion): during the night window (or always, if set) the
- * radar only counts *large* movements - the person moving at least
- * `minMovement` cm away from where they were resting for `minDuration` ms -
- * so turning over in bed doesn't switch the lights on, but getting up does.
+ * radar only counts *large* movements, so turning over in bed doesn't switch
+ * the lights on, but getting up does. A movement counts if either
+ *   - the radar reports motion for at least `motionTime` ms within the last
+ *     `motionWindow` ms (works whatever direction the person walks), or
+ *   - the person moves at least `minMovement` cm away from where they were
+ *     resting for `minDuration` ms while the radar reports motion.
  * Night mode can use its own timeout and a dimmer brightness.
  * The schedule needs a valid clock (enable NTP in Time & Macros settings).
  *
@@ -95,6 +98,8 @@ private:
   uint16_t nightEnd = 7 * 60;
   uint16_t nightMinMovement = 50;      // cm away from the resting position
   unsigned long nightMinDuration = 1000; // ms the movement must last
+  unsigned long nightMotionTime = 2000;   // ms of radar motion within the window, 0 = off
+  unsigned long nightMotionWindow = 4000; // ms, max 10000
   unsigned long nightTimeout = 120000; // ms to stay on after the last large movement
   uint8_t nightBrightness = 0;         // brightness when switching on at night, 0 = normal brightness
   uint16_t nightRadarSensitivity = 50; // %, 0 = don't configure the module
@@ -166,6 +171,8 @@ private:
   static const char _end[];
   static const char _minMovement[];
   static const char _minDuration[];
+  static const char _motionTime[];
+  static const char _motionWindow[];
   static const char _timeout[];
   static const char _brightness[];
   static const char _radarSensitivity[];
@@ -260,6 +267,7 @@ private:
   void applyMotionFilterSettings()
   {
     radar.setMotionFilter(nightMinMovement / 100.0f, nightMinDuration);
+    radar.setMotionTimeFilter(nightMotionTime, nightMotionWindow);
   }
 
   // ---------------------------------------------------------------- sensors
@@ -877,6 +885,8 @@ public:
     night[FPSTR(_end)] = formatTime(nightEnd);
     night[FPSTR(_minMovement)] = nightMinMovement;
     night[FPSTR(_minDuration)] = nightMinDuration;
+    night[FPSTR(_motionTime)] = nightMotionTime;
+    night[FPSTR(_motionWindow)] = nightMotionWindow;
     night[FPSTR(_timeout)] = nightTimeout;
     night[FPSTR(_brightness)] = nightBrightness;
     night[FPSTR(_radarSensitivity)] = nightRadarSensitivity;
@@ -891,6 +901,8 @@ public:
     status[FPSTR(_radarStatus)] = FPSTR(radarStatusName(radar.getStatus()));
     status[FPSTR(_radarDistance)] = radar.getDistance();
     status[F("radarDisplacement")] = radar.getDisplacement();
+    status[F("movingMs")] = radar.getMovingTime();     // within motionWindow
+    status[F("movingMs1s")] = radar.getMovingTime(1000);
     status[F("radarSensitivityApplied")] = motionPart(appliedSensitivity);
     status[F("radarStillSensitivityApplied")] = stillPart(appliedSensitivity);
     status[F("occupied")] = occupied;
@@ -942,6 +954,11 @@ public:
     parseTime(night[FPSTR(_end)], nightEnd);
     getJsonValue(night[FPSTR(_minMovement)], nightMinMovement);
     getJsonValue(night[FPSTR(_minDuration)], nightMinDuration);
+    getJsonValue(night[FPSTR(_motionTime)], nightMotionTime);
+    getJsonValue(night[FPSTR(_motionWindow)], nightMotionWindow);
+    nightMotionWindow = constrain(nightMotionWindow, 1000UL, 10000UL);
+    if (nightMotionTime > nightMotionWindow)
+      nightMotionTime = nightMotionWindow;
     getJsonValue(night[FPSTR(_timeout)], nightTimeout);
     getJsonValue(night[FPSTR(_brightness)], nightBrightness);
     if (getJsonValue(night[FPSTR(_radarSensitivity)], nightRadarSensitivity))
@@ -1072,6 +1089,17 @@ public:
       s += nightMinMovement;
       s += F(" cm");
       row.add(s);
+
+      row = user.createNestedArray(F("Motion"));
+      s = String(radar.getMovingTime() / 1000.0f, 1);
+      s += F(" / ");
+      s += String(nightMotionTime / 1000.0f, 1);
+      s += F(" s (last ");
+      s += String(nightMotionWindow / 1000.0f, 0);
+      s += F(" s)");
+      if (nightMotionTime == 0)
+        s += F(", off");
+      row.add(s);
     }
   }
 
@@ -1099,6 +1127,8 @@ public:
     night[FPSTR(_end)] = formatTime(nightEnd);
     night[FPSTR(_minMovement)] = nightMinMovement;
     night[FPSTR(_minDuration)] = nightMinDuration;
+    night[FPSTR(_motionTime)] = nightMotionTime;
+    night[FPSTR(_motionWindow)] = nightMotionWindow;
     night[FPSTR(_timeout)] = nightTimeout;
     night[FPSTR(_brightness)] = nightBrightness;
     night[FPSTR(_radarSensitivity)] = nightRadarSensitivity;
@@ -1128,6 +1158,8 @@ public:
     oappend(F("addInfo('Presense:night:end',1,'HH:MM');"));
     oappend(F("addInfo('Presense:night:minMovement',1,'cm (higher = less sensitive)');"));
     oappend(F("addInfo('Presense:night:minDuration',1,'ms (higher = less sensitive)');"));
+    oappend(F("addInfo('Presense:night:motionTime',1,'ms of radar motion that counts as getting up (0 = off)');"));
+    oappend(F("addInfo('Presense:night:motionWindow',1,'ms window for motionTime (1000-10000)');"));
     oappend(F("addInfo('Presense:night:timeout',1,'ms');"));
     oappend(F("addInfo('Presense:night:brightness',1,'0-255, 0 = normal brightness');"));
     oappend(F("addInfo('Presense:night:radarSensitivity',1,'% radar sensitivity to movement at night (0 = same as day)');"));
@@ -1211,6 +1243,8 @@ const char PresenseUsermod::_start[] PROGMEM = "start";
 const char PresenseUsermod::_end[] PROGMEM = "end";
 const char PresenseUsermod::_minMovement[] PROGMEM = "minMovement";
 const char PresenseUsermod::_minDuration[] PROGMEM = "minDuration";
+const char PresenseUsermod::_motionTime[] PROGMEM = "motionTime";
+const char PresenseUsermod::_motionWindow[] PROGMEM = "motionWindow";
 const char PresenseUsermod::_timeout[] PROGMEM = "timeout";
 const char PresenseUsermod::_brightness[] PROGMEM = "brightness";
 const char PresenseUsermod::_radarSensitivity[] PROGMEM = "radarSensitivity";
