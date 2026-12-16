@@ -22,6 +22,15 @@
  *     resting for `minDuration` ms while the radar reports motion.
  * Night mode can use its own timeout and a dimmer brightness.
  * The schedule needs a valid clock (enable NTP in Time & Macros settings).
+ * Morning hold: when the night window ends while someone is in the room, the
+ * night rules stay in effect until they actually get up (a large movement),
+ * so someone still asleep isn't treated as "present" by the day rules.
+ * At night, Home Assistant's occupancy uses a longer hold (`occupancyTimeout`)
+ * because the radar can lose a sleeping person for several minutes.
+ *
+ * Light: the dark/bright state only changes after LIGHT_CONFIRM_READINGS
+ * readings in a row agree, so one bad reading or a brief shadow can't toggle
+ * the strip.
  *
  * Radar sensitivity (hardware): the RD-03E's detection thresholds are set
  * over UART - 100% = factory thresholds, 50% = half as sensitive. At night only
@@ -73,6 +82,8 @@ private:
 
   static constexpr unsigned long AMBIENT_LIGHT_CHECK_DELAY = 1000; // ms between light readings
   static constexpr uint8_t LIGHT_FAIL_LIMIT = 5;                   // consecutive read errors before the sensor counts as failed
+  static constexpr uint8_t LIGHT_CONFIRM_READINGS = 3;             // readings in a row needed to switch dark <-> bright
+  static constexpr unsigned long MORNING_HOLD_MAX_MS = 6UL * 3600 * 1000; // morning hold ends after this at the latest
   static constexpr unsigned long RADAR_STALE_MS = 5000;            // radar data older than this is ignored
   static constexpr unsigned long STARTUP_GRACE_MS = 5000;          // max wait for first radar frame before acting
   static constexpr unsigned long CLOCK_GRACE_MS = 30000;           // max wait for NTP time at boot (night schedule)
@@ -100,6 +111,8 @@ private:
   unsigned long nightMinDuration = 1000; // ms the movement must last
   unsigned long nightMotionTime = 2000;   // ms of radar motion within the window, 0 = off
   unsigned long nightMotionWindow = 4000; // ms, max 10000
+  unsigned long nightOccupancyTimeout = 1200000; // ms occupancy hold at night (radar loses sleepers)
+  bool morningHold = true;                // keep night rules after the window until someone gets up
   unsigned long nightTimeout = 120000; // ms to stay on after the last large movement
   uint8_t nightBrightness = 0;         // brightness when switching on at night, 0 = normal brightness
   uint16_t nightRadarSensitivity = 50; // %, 0 = don't configure the module
@@ -124,6 +137,9 @@ private:
   bool occupied = false;              // plain radar presence + radarTimeout, for Home Assistant
   unsigned long lastOccupiedTime = 0;
   bool nightActive = false;
+  bool morningHoldActive = false;     // window is over, waiting for the sleeper to get up
+  unsigned long morningHoldStart = 0;
+  uint8_t darkChangeReadings = 0;     // consecutive readings disagreeing with `dark`
   unsigned long lastSeenSignificantMotion = 0;
 
   // radar sensitivity as (motion % << 16 | stationary %), 0 = none
@@ -173,6 +189,8 @@ private:
   static const char _minDuration[];
   static const char _motionTime[];
   static const char _motionWindow[];
+  static const char _occupancyTimeout[];
+  static const char _morningHold[];
   static const char _timeout[];
   static const char _brightness[];
   static const char _radarSensitivity[];
@@ -358,17 +376,23 @@ private:
       return; // keep the last known darkness state on transient errors
     }
 
+    bool firstReading = lightState != LIGHT_OK;
     lightReadFailures = 0;
     lightState = LIGHT_OK;
     ambientLight = lux;
-    if (dark)
+
+    bool wantDark = dark ? lux <= ambientLightThreshold + ambientLightHysteresis : lux < ambientLightThreshold;
+    if (wantDark == dark)
     {
-      if (lux > ambientLightThreshold + ambientLightHysteresis)
-        dark = false;
+      darkChangeReadings = 0;
+      return;
     }
-    else if (lux < ambientLightThreshold)
+    // a single odd reading (seen: 11444 lx for one sample while the main light
+    // switched) or a passing shadow must not toggle the strip
+    if (firstReading || ++darkChangeReadings >= LIGHT_CONFIRM_READINGS)
     {
-      dark = true;
+      dark = wantDark;
+      darkChangeReadings = 0;
     }
   }
 
@@ -399,7 +423,7 @@ private:
       occupied = true;
       lastOccupiedTime = now;
     }
-    else if (occupied && now - lastOccupiedTime > radarTimeout)
+    else if (occupied && now - lastOccupiedTime > (nightActive ? max(nightOccupancyTimeout, radarTimeout) : radarTimeout))
     {
       occupied = false;
     }
@@ -413,6 +437,8 @@ private:
         unsigned long sig = radar.getLastSignificantMotion();
         detected = sig != lastSeenSignificantMotion;
         lastSeenSignificantMotion = sig;
+        if (detected && morningHoldActive)
+          endMorningHold(F("got up"));
       }
       else
       {
@@ -434,12 +460,42 @@ private:
   void updateNightMode()
   {
     bool night = isNightTime();
+
+    if (morningHoldActive)
+    {
+      if (night)
+        morningHoldActive = false; // back inside the window (schedule changed)
+      else if (!occupied)
+        endMorningHold(F("room empty"));
+      else if (!morningHold || nightMode != NIGHT_SCHEDULE)
+        endMorningHold(F("disabled"));
+      else if (millis() - morningHoldStart > MORNING_HOLD_MAX_MS)
+        endMorningHold(F("max time"));
+      return;
+    }
+
     if (night == nightActive)
       return;
+    if (!night && morningHold && nightMode == NIGHT_SCHEDULE && occupied)
+    {
+      // window over but someone is (probably) asleep: keep the night rules
+      // until they get up, so the day rules don't switch on for a sleeper
+      morningHoldActive = true;
+      morningHoldStart = millis();
+      DEBUG_PRINTLN(F("Presense: night window over, holding night mode until someone gets up"));
+      return;
+    }
     nightActive = night;
     // don't let a movement from before the switch count as a new one
     lastSeenSignificantMotion = radar.getLastSignificantMotion();
     DEBUG_PRINTF_P(PSTR("Presense: night mode %s\n"), night ? "on" : "off");
+  }
+
+  void endMorningHold(const __FlashStringHelper *why)
+  {
+    morningHoldActive = false;
+    nightActive = false;
+    DEBUG_PRINTF_P(PSTR("Presense: morning hold ended (%s)\n"), (const char *)why);
   }
 
   static uint16_t clampSensitivity(uint16_t v) { return v == 0 ? 0 : constrain(v, 10, 400); }
@@ -881,12 +937,15 @@ public:
     JsonObject night = top.createNestedObject(FPSTR(_night));
     night[FPSTR(_mode)] = FPSTR(_nightModes[nightMode]);
     night[F("active")] = nightActive;
+    night[F("morningHoldActive")] = morningHoldActive;
     night[FPSTR(_start)] = formatTime(nightStart);
     night[FPSTR(_end)] = formatTime(nightEnd);
     night[FPSTR(_minMovement)] = nightMinMovement;
     night[FPSTR(_minDuration)] = nightMinDuration;
     night[FPSTR(_motionTime)] = nightMotionTime;
     night[FPSTR(_motionWindow)] = nightMotionWindow;
+    night[FPSTR(_occupancyTimeout)] = nightOccupancyTimeout;
+    night[FPSTR(_morningHold)] = morningHold;
     night[FPSTR(_timeout)] = nightTimeout;
     night[FPSTR(_brightness)] = nightBrightness;
     night[FPSTR(_radarSensitivity)] = nightRadarSensitivity;
@@ -956,6 +1015,8 @@ public:
     getJsonValue(night[FPSTR(_minDuration)], nightMinDuration);
     getJsonValue(night[FPSTR(_motionTime)], nightMotionTime);
     getJsonValue(night[FPSTR(_motionWindow)], nightMotionWindow);
+    getJsonValue(night[FPSTR(_occupancyTimeout)], nightOccupancyTimeout);
+    getJsonValue(night[FPSTR(_morningHold)], morningHold);
     nightMotionWindow = constrain(nightMotionWindow, 1000UL, 10000UL);
     if (nightMotionTime > nightMotionWindow)
       nightMotionTime = nightMotionWindow;
@@ -1044,7 +1105,9 @@ public:
       ui += F("</option>");
     }
     ui += F("</select> ");
-    if (nightActive)
+    if (morningHoldActive)
+      ui += F("active until you get up");
+    else if (nightActive)
       ui += F("active");
     else if (nightMode == NIGHT_SCHEDULE && !timeIsValid())
       ui += F("needs time (enable NTP)");
@@ -1131,6 +1194,8 @@ public:
     night[FPSTR(_minDuration)] = nightMinDuration;
     night[FPSTR(_motionTime)] = nightMotionTime;
     night[FPSTR(_motionWindow)] = nightMotionWindow;
+    night[FPSTR(_occupancyTimeout)] = nightOccupancyTimeout;
+    night[FPSTR(_morningHold)] = morningHold;
     night[FPSTR(_timeout)] = nightTimeout;
     night[FPSTR(_brightness)] = nightBrightness;
     night[FPSTR(_radarSensitivity)] = nightRadarSensitivity;
@@ -1162,6 +1227,8 @@ public:
     oappend(F("addInfo('Presense:night:minDuration',1,'ms (higher = less sensitive)');"));
     oappend(F("addInfo('Presense:night:motionTime',1,'ms of radar motion that counts as getting up (0 = off)');"));
     oappend(F("addInfo('Presense:night:motionWindow',1,'ms window for motionTime (1000-10000)');"));
+    oappend(F("addInfo('Presense:night:occupancyTimeout',1,'ms occupancy hold at night (Home Assistant)');"));
+    oappend(F("addInfo('Presense:night:morningHold',1,'keep night rules after the window until someone gets up');"));
     oappend(F("addInfo('Presense:night:timeout',1,'ms');"));
     oappend(F("addInfo('Presense:night:brightness',1,'0-255, 0 = normal brightness');"));
     oappend(F("addInfo('Presense:night:radarSensitivity',1,'% radar sensitivity to movement at night (0 = same as day)');"));
@@ -1247,6 +1314,8 @@ const char PresenseUsermod::_minMovement[] PROGMEM = "minMovement";
 const char PresenseUsermod::_minDuration[] PROGMEM = "minDuration";
 const char PresenseUsermod::_motionTime[] PROGMEM = "motionTime";
 const char PresenseUsermod::_motionWindow[] PROGMEM = "motionWindow";
+const char PresenseUsermod::_occupancyTimeout[] PROGMEM = "occupancyTimeout";
+const char PresenseUsermod::_morningHold[] PROGMEM = "morningHold";
 const char PresenseUsermod::_timeout[] PROGMEM = "timeout";
 const char PresenseUsermod::_brightness[] PROGMEM = "brightness";
 const char PresenseUsermod::_radarSensitivity[] PROGMEM = "radarSensitivity";

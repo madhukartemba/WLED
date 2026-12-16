@@ -56,6 +56,13 @@ as it is, and night mode can use its own timeout and brightness. Configure it un
 info panel or the JSON API: `{"Presense":{"nightMode":"ALWAYS"}}` (`OFF` / `SCHEDULE` / `ALWAYS`).
 A night mode chosen there (or from Home Assistant) is saved.
 
+When the night window ends while someone is still in the room, the night rules stay in effect
+(*morning hold*, info panel: "active until you get up") until they actually get up, the room is
+empty, or 6 hours pass, so someone still asleep doesn't switch the light on at 7:00. The radar can
+lose a sleeping person for several minutes, so Occupancy is held for *occupancy timeout* (default
+20 min) at night instead of the *radar timeout*. The light sensor only switches between dark and
+bright after 3 readings in a row agree, so one bad reading can't toggle the strip.
+
 **Home Assistant (MQTT)**
 
 With MQTT enabled (Config → Sync Interfaces), Presense announces itself through MQTT discovery as a
@@ -63,7 +70,7 @@ device called "*&lt;name&gt;* Sensors":
 
 | Entity | Type | Meaning |
 | --- | --- | --- |
-| Occupancy | binary sensor | someone in the room (radar, *radar timeout*), also while asleep |
+| Occupancy | binary sensor | someone in the room (radar, *radar timeout*; *night → occupancy timeout* at night), also while asleep |
 | Night motion | binary sensor | a large movement while night mode is active (e.g. getting up) |
 | Night mode active | binary sensor | night mode currently in effect |
 | Illuminance | sensor (lx) | ambient light from the APDS-9930 |
