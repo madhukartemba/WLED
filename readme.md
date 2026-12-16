@@ -61,7 +61,8 @@ When the night window ends while someone is still in the room, the night rules s
 empty, or 6 hours pass, so someone still asleep doesn't switch the light on at 7:00. The radar can
 lose a sleeping person for several minutes, so Occupancy is held for *occupancy timeout* (default
 20 min) at night instead of the *radar timeout*. The light sensor only switches between dark and
-bright after 3 readings in a row agree, so one bad reading can't toggle the strip.
+bright after 3 readings in a row agree (5 readings a second, so it still reacts within ~0.5 s),
+so one bad reading can't toggle the strip.
 
 **Home Assistant (MQTT)**
 

@@ -80,8 +80,11 @@ private:
     LIGHT_FAILED // init failed or too many consecutive read errors
   };
 
-  static constexpr unsigned long AMBIENT_LIGHT_CHECK_DELAY = 1000; // ms between light readings
-  static constexpr uint8_t LIGHT_FAIL_LIMIT = 5;                   // consecutive read errors before the sensor counts as failed
+  // the APDS-9930 makes a new reading every ~55 ms (52 ms integration), so 200 ms
+  // polling with 3 confirming readings reacts in 0.4-0.6 s
+  static constexpr unsigned long AMBIENT_LIGHT_CHECK_DELAY = 200;  // ms between light readings
+  static constexpr unsigned long AMBIENT_LIGHT_RETRY_DELAY = 1000; // ms between readings while the sensor has failed
+  static constexpr uint8_t LIGHT_FAIL_LIMIT = 25;                  // consecutive read errors (~5 s) before the sensor counts as failed
   static constexpr uint8_t LIGHT_CONFIRM_READINGS = 3;             // readings in a row needed to switch dark <-> bright
   static constexpr unsigned long MORNING_HOLD_MAX_MS = 6UL * 3600 * 1000; // morning hold ends after this at the latest
   static constexpr unsigned long RADAR_STALE_MS = 5000;            // radar data older than this is ignored
@@ -398,7 +401,7 @@ private:
 
   void updateAmbientLight()
   {
-    if (millis() - lastAmbientLightCheck < AMBIENT_LIGHT_CHECK_DELAY)
+    if (millis() - lastAmbientLightCheck < (lightState == LIGHT_FAILED ? AMBIENT_LIGHT_RETRY_DELAY : AMBIENT_LIGHT_CHECK_DELAY))
       return;
     lastAmbientLightCheck = millis();
     readAmbientLight();
