@@ -36,10 +36,16 @@
  * over UART - 100% = factory thresholds, 50% = half as sensitive. At night only
  * the sensitivity to *movement* is lowered; stationary (micro-motion) detection
  * keeps the day value. 0 leaves the module's own settings untouched.
+ * Night sensitivity defaults to 0 (same as day): every change means a config
+ * session, and a session at the night->day switch froze the module until the
+ * light was power-cycled (2026-12-17). The motion-time rule does the night
+ * filtering in software instead.
  *
  * The usermod only switches the strip when its *desired* state changes, so a
  * manual on/off (web UI, Home Assistant, buttons) is respected until the next
- * presence/darkness change.
+ * presence/darkness change. Exception: when the room becomes bright (e.g. the
+ * main light is switched on) the strip always turns off, even if it was
+ * switched on by hand.
  *
  * Home Assistant: when WLED's MQTT is enabled, the usermod publishes MQTT
  * discovery for occupancy, night motion, illuminance, radar distance, night
@@ -118,7 +124,7 @@ private:
   bool morningHold = true;                // keep night rules after the window until someone gets up
   unsigned long nightTimeout = 120000; // ms to stay on after the last large movement
   uint8_t nightBrightness = 0;         // brightness when switching on at night, 0 = normal brightness
-  uint16_t nightRadarSensitivity = 50; // %, 0 = don't configure the module
+  uint16_t nightRadarSensitivity = 0;  // %, 0 = same as day (no config session at the switch)
 
   // --- runtime state
   bool initDone = false;
@@ -396,6 +402,10 @@ private:
     {
       dark = wantDark;
       darkChangeReadings = 0;
+      // room got bright (main light on): turn the strip off even if it was
+      // switched on by hand, which applyDesiredState would otherwise respect
+      if (!dark && !firstReading && mode != PM_RADAR_ONLY)
+        resync();
     }
   }
 

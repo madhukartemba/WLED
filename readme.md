@@ -48,9 +48,11 @@ During the night window (or always, if set), only *large* movements switch the l
 over in bed is ignored, but getting up is not. A movement counts if the radar reports motion for
 at least *motion time* within the last *motion window* (works whichever way you walk), or if you
 move at least *min movement* away from where you were lying for *min duration*. The radar's
-distance for someone lying still can jump around, so the second rule also needs reported motion. The radar's own sensitivity to movement is
-also lowered (*night radar sensitivity*, 50% = half as sensitive) while stationary detection stays
-as it is, and night mode can use its own timeout and brightness. Configure it under **Config → Usermods → Presense → night**; the schedule needs
+distance for someone lying still can jump around, so the second rule also needs reported motion. Night mode can
+also lower the radar's own sensitivity to movement (*night radar sensitivity*, 50% = half as
+sensitive), but this is off by default (0 = same as day): changing it means a config session with
+the module at every day/night switch, and one of those froze the radar until the light was
+power-cycled. Night mode can use its own timeout and brightness. Configure it under **Config → Usermods → Presense → night**; the schedule needs
 **NTP enabled** and the right **time zone** (Config → Time & Macros). The info panel shows a live
 "Motion" and "Movement" readouts to help tune *motion time* and *min movement*, and night mode can be switched from the
 info panel or the JSON API: `{"Presense":{"nightMode":"ALWAYS"}}` (`OFF` / `SCHEDULE` / `ALWAYS`).
@@ -62,7 +64,9 @@ empty, or 6 hours pass, so someone still asleep doesn't switch the light on at 7
 lose a sleeping person for several minutes, so Occupancy is held for *occupancy timeout* (default
 20 min) at night instead of the *radar timeout*. The light sensor only switches between dark and
 bright after 3 readings in a row agree (5 readings a second, so it still reacts within ~0.5 s),
-so one bad reading can't toggle the strip.
+so one bad reading can't toggle the strip. When the room becomes bright (e.g. the main light is switched on),
+the strip turns off even if it was switched on by hand; otherwise a manual on/off is kept until
+the next presence or darkness change.
 
 **Home Assistant (MQTT)**
 
